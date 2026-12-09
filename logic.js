@@ -1,0 +1,686 @@
+/* Powder Keg — programme data and pure logic (no DOM).
+   Loaded by index.html as a plain script, and by tests/logic.test.js under Node. */
+(function (root) {
+  'use strict';
+
+  const STORE_KEY = 'pk1';
+  const SCHEMA = 1;
+
+  /* ---------- Exercise catalogue ----------
+     Home kit only: dumbbells, kettlebells, resistance bands, the floor, a sofa and a chair.
+     kind: db (dumbbell) | kb (kettlebell: fixed sizes) | band (resistance band: reps only) | body (bodyweight, optional added load)
+     iso: single-joint exercise → higher rep range and shorter rest.
+     video: YouTube demos, every id checked with YouTube oEmbed (Dec 2026). */
+  function E(name, kind, vid, by, cues, extra) {
+    return Object.assign({ name, kind, video: { id: vid, by }, cues, iso: false, note: null }, extra || {});
+  }
+  const ONE_DB = 'Enter the weight of one dumbbell.';
+  const ONE_KB = 'Enter the weight of one kettlebell.';
+  const BAND = 'Just track reps. Make it harder with a stronger band or by standing further away.';
+  const EX = {
+    /* --- Quads --- */
+    goblet_squat: E('Goblet squat', 'db', 'nfX7IFK9UNI', 'NASM', [
+      'Hold one dumbbell (or a kettlebell by the horns) upright against your chest, elbows pointing down.',
+      'Sit down between your heels, keeping your chest up.',
+      'Stand up by pushing the floor away. Heels on a small plate or book lets you sink deeper.'
+    ], { note: 'Enter the weight you hold.' }),
+    kb_front_squat: E('Double kettlebell front squat', 'kb', 'dX5yXJa5Dm0', 'Mark Wildman', [
+      'Clean both bells to your chest: handles in front of your collarbones, bells resting on your forearms.',
+      'Brace your stomach and sit straight down between your heels, elbows inside your knees.',
+      'Drive up through your whole foot. Use two dumbbells on your shoulders if the bells are too light.'
+    ], { note: ONE_KB }),
+    bss: E('Bulgarian split squat', 'db', 'SkNsa3eBwLA', 'Max Euceda', [
+      'Back foot laces-down on the sofa or a sturdy chair, front foot far enough forward to sink straight down.',
+      'Hold a dumbbell in each hand and lower until your back knee nearly touches the floor.',
+      'Push through your front foot to stand. Do all reps on one leg, then switch.'
+    ], { note: 'Reps are per leg. ' + ONE_DB }),
+    split_squat: E('Dumbbell split squat', 'db', 'Wcmg-3iHwjQ', 'OPEX Fitness', [
+      'Long stance, back heel up, a dumbbell in each hand.',
+      'Drop your back knee straight down towards the floor.',
+      'Drive through your front foot. Do all reps on one leg, then switch.'
+    ], { note: 'Reps are per leg. ' + ONE_DB }),
+    reverse_lunge: E('Dumbbell reverse lunge', 'db', 'sjlsISvHyZs', 'Scott Herman Fitness', [
+      'Stand tall with a dumbbell in each hand.',
+      'Step one foot back and lower until both knees are bent to about a right angle.',
+      'Push through your front foot to step back up.'
+    ], { note: 'Reps are per leg. ' + ONE_DB }),
+    step_up: E('Dumbbell step-up', 'db', '7AtIjR-QqVA', 'Bodybuilding.com', [
+      'Use a sturdy step, low box or the bottom stairs, about knee height or lower.',
+      'Put your whole foot up and drive up through that heel; don’t push off the bottom foot.',
+      'Lower slowly with control. Do all reps on one leg, then switch.'
+    ], { note: 'Reps are per leg. ' + ONE_DB }),
+
+    /* --- Hamstrings & glutes --- */
+    db_rdl: E('Dumbbell Romanian deadlift', 'db', 'aa57T45iFSE', 'NASM', [
+      'Stand tall with the dumbbells in front of your thighs.',
+      'Push your hips back and slide the weights down your legs. Knees slightly bent, back flat.',
+      'Stop at a strong hamstring stretch, then squeeze your glutes to stand.'
+    ], { note: ONE_DB }),
+    sl_rdl: E('Single-leg Romanian deadlift', 'db', 'Zfr6wizR8rs', 'Squat University', [
+      'Hold a dumbbell in the hand opposite your standing leg; touch a wall with the other hand if you wobble.',
+      'Hinge forward on one leg while the free leg goes straight back like a lever.',
+      'Keep your hips square and stand tall by driving the standing hip forward.'
+    ], { note: 'Reps are per leg. Enter the dumbbell weight.' }),
+    kb_swing: E('Kettlebell swing', 'kb', '1cVT3ee9mgU', 'StrongFirst', [
+      'Bell a foot in front of you. Hinge, grab the handle and hike it back between your legs.',
+      'Snap your hips forward and squeeze your glutes; the bell floats up to chest height. Arms just guide it.',
+      'Let it fall back, hinge to meet it and go again. It’s a hip hinge, not a squat or an arm lift.'
+    ], { note: 'Enter the bell weight. Aim for crisp, powerful reps.' }),
+    band_pull_through: E('Band pull-through', 'band', 'ZuKowDpVVXM', 'Marcus Filly', [
+      'Anchor a band low behind you (around a heavy table leg or a door anchor at the bottom).',
+      'Face away, band between your legs, and push your hips back with a flat back.',
+      'Squeeze your glutes to stand tall against the band.'
+    ], { note: BAND }),
+    slider_leg_curl: E('Slider hamstring curl', 'body', 'HaR-vvFwb7A', 'Onnit Academy', [
+      'Lie on your back on a hard floor, heels on sliders or a towel, hips lifted.',
+      'Slide your heels out slowly, keeping your hips up.',
+      'Pull your heels back in with your hamstrings. Do both legs, or one at a time to make it harder.'
+    ], { iso: true, note: 'Socks on a wooden floor work too. Enter 0 for weight.' }),
+    band_leg_curl: E('Banded hamstring curl', 'band', 'LtTcXXgeRYo', 'T-Nation', [
+      'Anchor a band low in front of you and loop it around your ankles; lie face down.',
+      'Curl your heels towards your bum, keeping your hips pressed down.',
+      'Lower slowly against the band.'
+    ], { iso: true, note: BAND }),
+    hip_thrust: E('Dumbbell hip thrust (sofa)', 'db', 'CeeOcKKTLe8', 'Shelley Darlington', [
+      'Upper back on the edge of a sofa that won’t slide, a heavy dumbbell across your hips on a folded towel.',
+      'Feet flat, shins vertical at the top. Tuck your chin and drive your hips up until you’re flat from shoulders to knees.',
+      'Squeeze your glutes hard for a second at the top, then lower with control.'
+    ], { note: 'Enter the weight on your hips. A band around your knees adds challenge if the dumbbell gets light.' }),
+    sl_hip_thrust: E('Single-leg hip thrust', 'db', 'vYHqQmurSUk', 'OPEX Fitness', [
+      'Upper back on the sofa, one foot flat, the other leg raised.',
+      'Drive through the planted heel until your hips are level and flat.',
+      'Lower slowly. Do all reps on one leg, then switch.'
+    ], { note: 'Reps are per leg. Enter any weight on your hip (0 if none).' }),
+    glute_bridge: E('Dumbbell glute bridge', 'db', '8bbE64NuDTU', 'Scott Herman Fitness', [
+      'Lie on your back, knees bent, feet flat, a dumbbell resting on your hips.',
+      'Push through your heels and lift your hips into a straight line.',
+      'Pause and squeeze, then lower slowly.'
+    ]),
+
+    /* --- Chest --- */
+    db_floor_press: E('Dumbbell floor press', 'db', 'uUGDRwge4F8', 'Scott Herman Fitness', [
+      'Lie on the floor, knees bent, dumbbells over your chest.',
+      'Lower until your upper arms touch the floor, elbows angled about 45° from your sides.',
+      'Pause for a beat on the floor, then press back up without bouncing.'
+    ], { note: ONE_DB }),
+    pushup: E('Push-up', 'body', 'WDIpL0pjun0', 'NASM', [
+      'Hands slightly wider than shoulders, body in a straight line from head to heels.',
+      'Lower your chest to just above the floor, elbows angled back.',
+      'Push back up. Too hard for the reps? Swap to the incline version.'
+    ], { note: 'Enter 0 for weight; just track reps.' }),
+    incline_pushup: E('Incline push-up', 'body', 'Gvm5Q29UHbk', 'NASM', [
+      'Hands on the edge of a sturdy sofa, table or worktop, body in a straight line.',
+      'Lower your chest to the edge, elbows angled back.',
+      'Press away. The lower the surface, the harder it gets.'
+    ], { note: 'Enter 0 for weight; just track reps.' }),
+    deficit_pushup: E('Deficit push-up', 'body', 'gmNlqsE3Onc', 'Renaissance Periodization', [
+      'Hands on two dumbbells (or books) so your chest can sink below your hands.',
+      'Lower slowly into the deep stretch; keep your ribs down and glutes tight.',
+      'Drive back up. Knees down is fine while you build up to it.'
+    ], { note: 'Enter 0 for weight; just track reps.' }),
+    band_chest_press: E('Band chest press', 'band', '5NZvqck36Mg', 'Holly Perkins', [
+      'Band around your back under your arms (or anchored behind you at chest height).',
+      'Press straight forward until your arms are nearly straight.',
+      'Return slowly, keeping your shoulders down.'
+    ], { note: BAND }),
+
+    /* --- Back --- */
+    one_arm_row: E('One-arm dumbbell row', 'db', 'pYcpY20QaE8', 'Scott Herman Fitness', [
+      'One hand on a sturdy chair or the sofa arm, feet wide, back flat.',
+      'Pull the dumbbell up towards your hip pocket.',
+      'Lower slowly to a full stretch, then do the same reps on the other side.'
+    ], { note: 'Reps are per arm.' }),
+    db_row: E('Bent-over dumbbell row', 'db', '5PoEksoJNaw', 'Renaissance Periodization', [
+      'Hinge forward with a flat back, dumbbells hanging under your shoulders.',
+      'Pull your elbows back towards your hips and squeeze your shoulder blades.',
+      'Lower all the way without standing up between reps.'
+    ], { note: ONE_DB }),
+    kb_gorilla_row: E('Kettlebell gorilla row', 'kb', 'UsxcaALqr2c', 'T-Nation', [
+      'Two bells between your feet, wide stance, hinge down and grab both handles.',
+      'Row one bell to your hip while pushing the other into the floor.',
+      'Lower it and row the other side. Each side counts as a rep.'
+    ], { note: 'Reps are per arm. ' + ONE_KB }),
+    band_row: E('Seated band row', 'band', 'jix2wqu2MfE', 'Gareth Sapstead', [
+      'Sit tall with the band around your feet (or anchored at chest height in a door).',
+      'Pull your elbows back past your ribs and squeeze your shoulder blades.',
+      'Let your arms reach forward slowly.'
+    ], { note: BAND }),
+    band_pulldown: E('Kneeling band pulldown', 'band', 'ErDmbtmQrv4', 'The Active Life', [
+      'Anchor a band high (over the top of a door with a door anchor). Kneel facing it, arms reaching up.',
+      'Drive your elbows down to your sides, chest tall.',
+      'Let your arms rise slowly until you feel a stretch under your armpits.'
+    ], { note: BAND }),
+    db_pullover: E('Dumbbell floor pullover', 'db', 'ieFKuQAGYIA', 'The Active Life', [
+      'Lie on the floor, knees bent, one dumbbell held over your chest with both hands.',
+      'Keep a soft bend in your elbows and lower it back behind your head as far as is comfortable.',
+      'Pull it back over your chest using your lats.'
+    ], { note: 'Enter the weight of the dumbbell.' }),
+
+    /* --- Shoulders --- */
+    db_shoulder_press: E('Dumbbell shoulder press', 'db', 'HzIiNhHhhtA', 'Renaissance Periodization', [
+      'Sit tall on a sturdy chair, or stand with your glutes squeezed. Dumbbells at shoulder height.',
+      'Press up until your arms are nearly straight, keeping your ribs down.',
+      'Lower slowly back to shoulder height.'
+    ], { note: ONE_DB }),
+    arnold: E('Dumbbell Arnold press', 'db', 'ris9tKqMwgU', 'ATHLEAN-X', [
+      'Sit tall on a chair, dumbbells at shoulder height, palms facing you.',
+      'Press up while turning your palms to face forward.',
+      'Reverse the turn on the way down. Keep your ribs down; don’t arch.'
+    ], { note: ONE_DB }),
+    kb_press: E('Kettlebell overhead press', 'kb', 'X-uFqWtjpGI', 'NASM', [
+      'Bell in the rack position at your shoulder, wrist straight, glutes and stomach tight.',
+      'Press straight up until your arm is locked out by your ear.',
+      'Lower with control back to the rack. Do all reps on one side, then switch.'
+    ], { note: 'Reps are per arm. Enter the bell weight.' }),
+    pike_pushup: E('Pike push-up', 'body', 'XckEEwa1BPI', 'NASM', [
+      'Hips high so your body makes an upside-down V.',
+      'Lower the top of your head towards a point just in front of your hands.',
+      'Press back up through your shoulders. Feet closer to your hands makes it harder.'
+    ], { note: 'Enter 0 for weight; just track reps.' }),
+    db_lateral: E('Dumbbell lateral raise', 'db', 'XPPfnSEATJA', 'NASM', [
+      'Stand tall, slight bend in your elbows, dumbbells at your sides.',
+      'Raise your arms out to the sides to shoulder height, leading with your elbows.',
+      'Lower slowly. No swinging.'
+    ], { iso: true, note: ONE_DB }),
+    band_lateral: E('Band lateral raise', 'band', 'yfNg5sFndbw', 'Men’s Health', [
+      'Stand on the middle of the band, an end in each hand.',
+      'Raise your arms out to the sides to shoulder height, elbows soft.',
+      'Lower slowly against the band.'
+    ], { iso: true, note: BAND }),
+    db_upright_row: E('Dumbbell upright row', 'db', 'Ub6QruNKfbY', 'Renaissance Periodization', [
+      'Dumbbells in front of your thighs, hands about shoulder-width.',
+      'Pull your elbows up and out to about shoulder height.',
+      'Lower slowly. Stop lower if your shoulders pinch.'
+    ], { iso: true, note: ONE_DB }),
+    band_face_pull: E('Band face pull', 'band', 'uX5W2kynMIo', 'Tom Morrison', [
+      'Anchor the band at face height (door anchor or round a post).',
+      'Pull towards your eyes with your elbows high and wide.',
+      'Finish with your hands beside your head, thumbs back, then return slowly.'
+    ], { iso: true, note: BAND }),
+    band_pull_apart: E('Band pull-apart', 'band', 'bYsgk9SrJ48', 'Hinge Health', [
+      'Arms straight out in front at shoulder height, band in both hands.',
+      'Pull the band apart until it touches your chest.',
+      'Keep your shoulders down and return slowly.'
+    ], { iso: true, note: BAND }),
+    db_rear_fly: E('Dumbbell rear delt fly', 'db', 'ttvfGg9d76c', 'Scott Herman Fitness', [
+      'Hinge forward with a flat back, dumbbells hanging under your chest.',
+      'With soft elbows, raise the dumbbells out to the sides.',
+      'Lower slowly.'
+    ], { iso: true, note: ONE_DB }),
+
+    /* --- Arms --- */
+    db_oh_tri: E('Dumbbell overhead triceps extension', 'db', '-Vyt2QdsR7E', 'Scott Herman Fitness', [
+      'Hold one dumbbell overhead with both hands, elbows by your ears.',
+      'Lower it behind your head into a stretch.',
+      'Straighten your arms back up.'
+    ], { iso: true, note: 'Enter the weight of the dumbbell.' }),
+    floor_skull: E('Dumbbell floor skull crusher', 'db', 'XuvPA_KtSTo', 'Coach Nick Fitness', [
+      'Lie on the floor, dumbbells over your shoulders, palms facing each other.',
+      'Bend only at the elbows to lower the weights beside your head.',
+      'Straighten your arms back up and squeeze.'
+    ], { iso: true, note: ONE_DB }),
+    band_pushdown: E('Band triceps pushdown', 'band', 'Y3CDzx-oj3k', 'Undersun Fitness', [
+      'Anchor the band high (top of a door). Elbows pinned at your sides.',
+      'Push down until your arms are straight and squeeze.',
+      'Let your forearms rise slowly; elbows stay still.'
+    ], { iso: true, note: BAND }),
+    db_curl: E('Dumbbell curl', 'db', 'sAq_ocpRh_I', 'Scott Herman Fitness', [
+      'Stand tall with your elbows tucked by your sides.',
+      'Curl up without swinging, palms facing up.',
+      'Lower slowly all the way down.'
+    ], { iso: true, note: ONE_DB }),
+    hammer_curl: E('Hammer curl', 'db', 'CFBZ4jN1CMI', 'NASM', [
+      'Stand tall, palms facing each other, elbows by your sides.',
+      'Curl up without swinging.',
+      'Lower slowly all the way down.'
+    ], { iso: true, note: ONE_DB }),
+    band_curl: E('Band curl', 'band', 'pXS-fSPWpk8', 'SKLZ', [
+      'Stand on the middle of the band, an end in each hand.',
+      'Curl up with your elbows tucked by your sides.',
+      'Lower slowly against the band.'
+    ], { iso: true, note: BAND }),
+
+    /* --- Finisher --- */
+    db_thruster: E('Dumbbell thruster', 'db', 'sLIswEpOHng', 'OPEX Fitness', [
+      'Dumbbells on your shoulders, feet shoulder-width.',
+      'Squat down, then drive up and use the momentum to press the weights overhead.',
+      'Bring them back to your shoulders as you sink into the next squat.'
+    ], { note: ONE_DB })
+  };
+
+  /* Equivalent options offered by "Swap exercise" (first = planned choice).
+     Same muscles with different home kit, or an easier/harder version. */
+  const SWAPS = {
+    goblet_squat: ['goblet_squat', 'kb_front_squat', 'reverse_lunge', 'step_up'],
+    db_floor_press: ['db_floor_press', 'deficit_pushup', 'pushup', 'band_chest_press'],
+    one_arm_row: ['one_arm_row', 'db_row', 'kb_gorilla_row', 'band_row'],
+    slider_leg_curl: ['slider_leg_curl', 'band_leg_curl', 'sl_rdl'],
+    db_lateral: ['db_lateral', 'band_lateral', 'db_upright_row'],
+    db_oh_tri: ['db_oh_tri', 'floor_skull', 'band_pushdown'],
+    db_rdl: ['db_rdl', 'sl_rdl', 'kb_swing', 'band_pull_through'],
+    db_shoulder_press: ['db_shoulder_press', 'arnold', 'kb_press', 'pike_pushup'],
+    band_pulldown: ['band_pulldown', 'db_pullover', 'one_arm_row'],
+    bss: ['bss', 'split_squat', 'reverse_lunge', 'step_up'],
+    pushup: ['pushup', 'incline_pushup', 'deficit_pushup', 'db_floor_press'],
+    db_curl: ['db_curl', 'hammer_curl', 'band_curl'],
+    hip_thrust: ['hip_thrust', 'sl_hip_thrust', 'glute_bridge', 'kb_swing'],
+    db_row: ['db_row', 'one_arm_row', 'kb_gorilla_row', 'band_row'],
+    deficit_pushup: ['deficit_pushup', 'pushup', 'incline_pushup', 'db_floor_press'],
+    kb_front_squat: ['kb_front_squat', 'goblet_squat', 'split_squat', 'step_up'],
+    band_face_pull: ['band_face_pull', 'band_pull_apart', 'db_rear_fly'],
+    hammer_curl: ['hammer_curl', 'db_curl', 'band_curl']
+  };
+
+  /* ---------- Programme ----------
+     Best home-kit exercise per muscle group first. */
+  const WORKOUTS = [
+    {
+      n: 1, name: 'Squat day', emphasis: 'Quads, chest, back and side delts',
+      slots: [
+        { key: 'w1s1', ex: 'goblet_squat' },
+        { key: 'w1s2', ex: 'db_floor_press' },
+        { key: 'w1s3', ex: 'one_arm_row' },
+        { key: 'w1s4', ex: 'slider_leg_curl' },
+        { key: 'w1s5', ex: 'db_lateral' },
+        { key: 'w1s6', ex: 'db_oh_tri', optional: true }
+      ]
+    },
+    {
+      n: 2, name: 'Deadlift day', emphasis: 'Hamstrings, glutes, shoulders, lats and chest',
+      slots: [
+        { key: 'w2s1', ex: 'db_rdl' },
+        { key: 'w2s2', ex: 'db_shoulder_press' },
+        { key: 'w2s3', ex: 'band_pulldown' },
+        { key: 'w2s4', ex: 'bss' },
+        { key: 'w2s5', ex: 'pushup' },
+        { key: 'w2s6', ex: 'db_curl', optional: true }
+      ]
+    },
+    {
+      n: 3, name: 'Hip thrust day', emphasis: 'Glutes, upper back, chest and quads',
+      slots: [
+        { key: 'w3s1', ex: 'hip_thrust' },
+        { key: 'w3s2', ex: 'db_row' },
+        { key: 'w3s3', ex: 'deficit_pushup' },
+        { key: 'w3s4', ex: 'kb_front_squat' },
+        { key: 'w3s5', ex: 'band_face_pull' },
+        { key: 'w3s6', ex: 'hammer_curl', optional: true }
+      ]
+    }
+  ];
+
+  const FINISHER = {
+    ex: ['kb_swing', 'db_thruster', 'pushup'],
+    rounds: 3,
+    reps: '10–15'
+  };
+
+  const BLOCKS = [
+    {
+      n: 1, name: 'Learn the lifts', priority: [8, 12],
+      summary: 'Three sets on everything: 8–12 reps, or 10–15 on the smaller exercises. Learn the setups and find your weights.',
+      detail: 'Use the first couple of weeks to learn each setup and find your weights. Finish each set feeling you could do two or three more good reps. Keep the same exercises so you can compare one week with the next.'
+    },
+    {
+      n: 2, name: 'Build strength', priority: [6, 8],
+      summary: 'The first lift of each workout goes heavier: 6–8 reps. Everything else stays the same.',
+      detail: 'The first lift of each workout moves to a heavier 6–8 reps. If your heaviest dumbbell is still too light for that, stay at 8–12 and lower each rep over 3 seconds, or swap to the single-leg version. Everything else stays the same.'
+    },
+    {
+      n: 3, name: 'Refresh the routine', priority: [6, 8],
+      summary: 'Keep your favourite lifts and rotate one or two others. The finisher is always optional.',
+      detail: 'Keep your favourite lifts and rotate one or two others using Swap (for example the Arnold press instead of the shoulder press). Keep the heavier 6–8 range on the first lift where your weights allow it.'
+    }
+  ];
+
+  const NORMAL_RANGE = [8, 12];
+  const ISO_RANGE = [10, 15];
+  const SETS = 3;
+  const BLOCK_WEEKS = 4;
+  const REST = { priority: 150, normal: 120, iso: 75, finisher: 75 };
+
+  /* ---------- Helpers ---------- */
+  const DAY = 864e5;
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function isoDay(d) { d = d ? new Date(d) : new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function daysBetween(aIso, bIso) {
+    const a = new Date(aIso + 'T12:00:00'), b = new Date(bIso + 'T12:00:00');
+    return Math.round((b - a) / DAY);
+  }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function round2(x) { return Math.round(x * 100) / 100; }
+
+  function parseNum(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : NaN;
+    if (typeof v !== 'string') return NaN;
+    v = v.trim().replace(',', '.');
+    if (!/^\d*\.?\d+$|^\d+\.$/.test(v)) return NaN;
+    return parseFloat(v);
+  }
+  function validWeight(w) { return typeof w === 'number' && isFinite(w) && w >= 0 && w <= 500; }
+  function validReps(r) { return Number.isInteger(r) && r >= 1 && r <= 100; }
+
+  function fmtKg(w) {
+    if (!validWeight(w)) return '–';
+    return (Math.round(w * 100) / 100).toString();
+  }
+
+  /* ---------- State ---------- */
+  function freshState(today) {
+    today = today || isoDay();
+    return {
+      v: SCHEMA,
+      createdAt: today,
+      block: 1,
+      blockStart: today,
+      reviewSnoozeUntil: null,
+      next: 0,                 // index into WORKOUTS
+      overrides: {},           // slot key -> exercise id (permanent swaps)
+      sessions: [],            // finished gym + home sessions, oldest first
+      active: null,            // gym session in progress
+      lastExport: null
+    };
+  }
+
+  /* Returns a clean, valid state object from untrusted input, or null. */
+  function sanitizeState(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const s = freshState(typeof raw.createdAt === 'string' ? raw.createdAt : undefined);
+    if (raw.v !== SCHEMA) return null;
+    if ([1, 2, 3].includes(raw.block)) s.block = raw.block;
+    if (typeof raw.blockStart === 'string' && /^\d{4}-\d\d-\d\d$/.test(raw.blockStart)) s.blockStart = raw.blockStart;
+    if (typeof raw.reviewSnoozeUntil === 'string') s.reviewSnoozeUntil = raw.reviewSnoozeUntil;
+    if (Number.isInteger(raw.next) && raw.next >= 0 && raw.next < WORKOUTS.length) s.next = raw.next;
+    if (raw.overrides && typeof raw.overrides === 'object') {
+      for (const k of Object.keys(raw.overrides)) {
+        const slot = findSlot(k);
+        if (slot && SWAPS[slot.ex] && SWAPS[slot.ex].includes(raw.overrides[k])) s.overrides[k] = raw.overrides[k];
+      }
+    }
+    if (Array.isArray(raw.sessions)) s.sessions = raw.sessions.map(cleanSession).filter(Boolean);
+    s.sessions.sort(bySessionOrder);
+    if (raw.active) {
+      const a = cleanSession(raw.active, true);
+      // An in-progress workout must match the current programme's layout.
+      if (a && a.entries.length === WORKOUTS[a.workout].slots.length && a.entries.every((e, i) => e.slot === WORKOUTS[a.workout].slots[i].key)) s.active = a;
+    }
+    if (typeof raw.lastExport === 'string') s.lastExport = raw.lastExport;
+    return s;
+  }
+
+  function cleanSession(x, isActive) {
+    if (!x || typeof x !== 'object') return null;
+    if (x.type === 'home') {
+      if (typeof x.date !== 'string') return null;
+      return {
+        id: String(x.id || uid()), type: 'home', date: x.date,
+        finishedAt: Number(x.finishedAt) || Date.parse(x.date) || 0,
+        label: typeof x.label === 'string' ? x.label.slice(0, 60) : 'Home workout',
+        minutes: Number.isInteger(x.minutes) && x.minutes > 0 && x.minutes < 600 ? x.minutes : null
+      };
+    }
+    if (x.type !== 'gym') return null;
+    if (!Number.isInteger(x.workout) || x.workout < 0 || x.workout >= WORKOUTS.length) return null;
+    const entries = Array.isArray(x.entries) ? x.entries.map(e => {
+      if (!e || typeof e !== 'object' || typeof e.slot !== 'string' || !EX[e.ex]) return null;
+      return {
+        slot: e.slot, ex: e.ex,
+        sets: Array.isArray(e.sets) ? e.sets.filter(st => st && validWeight(st.w) && validReps(st.r)).map(st => ({ w: st.w, r: st.r, t: Number(st.t) || 0 })) : [],
+        effort: ['easy', 'good', 'hard'].includes(e.effort) ? e.effort : null,
+        skipped: !!e.skipped
+      };
+    }).filter(Boolean) : [];
+    const out = {
+      id: String(x.id || uid()), type: 'gym', workout: x.workout,
+      block: [1, 2, 3].includes(x.block) ? x.block : 1,
+      date: typeof x.date === 'string' ? x.date : isoDay(x.startedAt),
+      startedAt: Number(x.startedAt) || 0,
+      finishedAt: isActive ? null : (Number(x.finishedAt) || Number(x.startedAt) || 0),
+      entries,
+      finisher: cleanFinisher(x.finisher)
+    };
+    if (isActive) {
+      out.step = Number.isInteger(x.step) && x.step >= 0 ? x.step : 0;
+      out.restEnd = Number(x.restEnd) || null;
+      out.restTotal = Number(x.restTotal) || null;
+    }
+    return out;
+  }
+
+  function cleanFinisher(f) {
+    if (!f || typeof f !== 'object') return null;
+    const weights = {};
+    for (const id of FINISHER.ex) {
+      if (f.weights && validWeight(f.weights[id])) weights[id] = f.weights[id];
+    }
+    const rounds = Number.isInteger(f.rounds) && f.rounds >= 0 && f.rounds <= 10 ? f.rounds : 0;
+    return { rounds, weights, on: !!f.on };
+  }
+
+  function bySessionOrder(a, b) {
+    if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+    return (a.finishedAt || 0) - (b.finishedAt || 0);
+  }
+
+  function findSlot(key) {
+    for (const w of WORKOUTS) for (const s of w.slots) if (s.key === key) return s;
+    return null;
+  }
+
+  /* The exercises planned for a workout, after permanent swaps. */
+  function plannedSlots(state, wIdx) {
+    return WORKOUTS[wIdx].slots.map((s, i) => ({
+      key: s.key, base: s.ex, ex: state.overrides[s.key] || s.ex,
+      optional: !!s.optional, priority: i === 0
+    }));
+  }
+
+  /* Rep range for an exercise in a slot: isolation work always 10–15,
+     the first lift follows the block, everything else 8–12. */
+  function rangeFor(block, isPriority, exId) {
+    if (exId && EX[exId] && EX[exId].iso) return ISO_RANGE.slice();
+    return isPriority ? BLOCKS[block - 1].priority.slice() : NORMAL_RANGE.slice();
+  }
+
+  function restFor(isPriority, exId) {
+    if (exId && EX[exId] && EX[exId].iso) return REST.iso;
+    return isPriority ? REST.priority : REST.normal;
+  }
+
+  /* ---------- Sessions ---------- */
+  /* Starts the next workout in the rotation, or a chosen one (wIdx). */
+  function startSession(state, now, wIdx) {
+    now = now || Date.now();
+    const w = Number.isInteger(wIdx) && wIdx >= 0 && wIdx < WORKOUTS.length ? wIdx : state.next;
+    state.active = {
+      id: uid(), type: 'gym', workout: w, block: state.block,
+      date: isoDay(now), startedAt: now, finishedAt: null,
+      entries: plannedSlots(state, w).map(p => ({ slot: p.key, ex: p.ex, sets: [], effort: null, skipped: false })),
+      finisher: { rounds: 0, weights: {}, on: false },
+      step: 0, restEnd: null, restTotal: null
+    };
+    return state.active;
+  }
+
+  /* Moves the active session into history and advances the rotation.
+     Sessions with nothing logged are discarded without advancing. */
+  function finishSession(state, now) {
+    const a = state.active;
+    if (!a) return null;
+    now = now || Date.now();
+    const done = {
+      id: a.id, type: 'gym', workout: a.workout, block: a.block, date: a.date,
+      startedAt: a.startedAt, finishedAt: now,
+      entries: a.entries.map(e => ({ slot: e.slot, ex: e.ex, sets: e.sets.slice(), effort: e.effort, skipped: e.skipped || e.sets.length === 0 })),
+      finisher: a.finisher && a.finisher.rounds > 0 ? { rounds: a.finisher.rounds, weights: Object.assign({}, a.finisher.weights), on: true } : null
+    };
+    state.active = null;
+    const logged = done.entries.some(e => e.sets.length > 0) || (done.finisher && done.finisher.rounds > 0);
+    if (!logged) return null;
+    state.sessions.push(done);
+    state.next = (done.workout + 1) % WORKOUTS.length;
+    return done;
+  }
+
+  function addHome(state, opts, now) {
+    now = now || Date.now();
+    const s = {
+      id: uid(), type: 'home',
+      date: opts.date || isoDay(now),
+      finishedAt: now,
+      label: (opts.label || 'Home workout').slice(0, 60),
+      minutes: Number.isInteger(opts.minutes) && opts.minutes > 0 && opts.minutes < 600 ? opts.minutes : null
+    };
+    state.sessions.push(s);
+    state.sessions.sort(bySessionOrder);
+    return s;
+  }
+
+  function deleteSession(state, id) {
+    const i = state.sessions.findIndex(s => s.id === id);
+    if (i >= 0) state.sessions.splice(i, 1);
+    return i >= 0;
+  }
+
+  /* ---------- History & progression ---------- */
+  /* All logged results for one exercise, newest first: [{date, block, sets, effort, sessionId}] */
+  function history(state, exId) {
+    const out = [];
+    for (let i = state.sessions.length - 1; i >= 0; i--) {
+      const s = state.sessions[i];
+      if (s.type !== 'gym') continue;
+      for (const e of s.entries) {
+        if (e.ex === exId && e.sets.length) out.push({ date: s.date, block: s.block, sets: e.sets, effort: e.effort, sessionId: s.id });
+      }
+    }
+    return out;
+  }
+
+  function lastResult(state, exId) { return history(state, exId)[0] || null; }
+
+  function nextWeight(kind, w) {
+    if (kind === 'db') return round2(w + (w < 10 ? 1 : 2));
+    if (kind === 'kb') return round2(w + 4);
+    if (kind === 'body') return round2(w + 2.5);
+    return round2(w + 2.5);
+  }
+
+  /* Plain-language suggestion for the next attempt at an exercise.
+     last: {sets:[{w,r}], effort} or null.  range: [lo, hi].
+     Returns {kind, title, detail, weight} where weight is a suggested starting weight (or null). */
+  function suggest(exId, last, range, setsTarget) {
+    setsTarget = setsTarget || SETS;
+    const ex = EX[exId];
+    const lo = range[0], hi = range[1];
+    if (!last || !last.sets.length) {
+      return {
+        kind: 'start', weight: null,
+        title: ex.kind === 'band' ? 'Find your band' : ex.kind === 'body' ? 'Find your version' : 'Find your starting weight',
+        detail: ex.kind === 'band' ? `Pick a band you can do ${lo} times with control and about two or three good reps left.`
+          : ex.kind === 'body' ? `Do as many good reps as you can, up to ${hi}, stopping with two or three left. Too hard? Swap to the easier version.`
+          : `Pick a weight you can lift ${lo} times with control and about two or three good reps left.`
+      };
+    }
+    const sets = last.sets.slice(0, setsTarget);
+    const w = sets[0].w;
+    const sameWeight = sets.every(s => s.w === w);
+    const allTop = sets.length >= setsTarget && sameWeight && sets.every(s => s.r >= hi);
+    const anyLow = sets.some(s => s.r < lo);
+    if (anyLow) {
+      return {
+        kind: 'down', weight: w,
+        title: 'Repeat or go a little lighter',
+        detail: ex.kind === 'band' ? `Last time dropped below ${lo} reps. Use a lighter band or stand a little closer.`
+          : ex.kind === 'body' && w === 0 ? `Last time dropped below ${lo} reps. Use the easier version (Swap), or keep at it and build up.`
+          : `Last time dropped below ${lo} reps. Stay at ${fmtKg(w)} kg, or go down a step if your form had to change.`
+      };
+    }
+    if (allTop) {
+      if (last.effort === 'hard') {
+        return {
+          kind: 'hold', weight: w,
+          title: 'Stay at this weight',
+          detail: `You hit ${hi} reps, but it felt hard. Repeat ${fmtKg(w)} kg until it feels a little easier.`
+        };
+      }
+      if (ex.kind === 'band') {
+        return {
+          kind: 'up', weight: null, needsCheck: !last.effort,
+          title: 'Ready to make it harder',
+          detail: `All sets reached ${hi}. Use a stronger band, or stand further away so it’s tighter from the start.`
+        };
+      }
+      const nw = nextWeight(ex.kind, w);
+      if (ex.kind === 'body' && w === 0) {
+        return {
+          kind: 'up', weight: null, needsCheck: !last.effort,
+          title: 'Ready to make it harder',
+          detail: `All sets reached ${hi}. Add a little weight, or use the harder version.`
+        };
+      }
+      const how = ex.kind === 'db' ? `the next dumbbell up (about ${fmtKg(nw)} kg)`
+        : ex.kind === 'kb' ? 'your next kettlebell up'
+        : `${fmtKg(nw)} kg`;
+      return {
+        kind: 'up', weight: ex.kind === 'kb' ? null : nw, needsCheck: !last.effort,
+        title: 'Ready to try the next weight',
+        detail: last.effort
+          ? `All sets reached ${hi}. Try ${how}. Expect fewer reps at first; that’s normal.`
+          : `All sets reached ${hi}. If that still felt like two or three good reps left, try ${how}.`
+      };
+    }
+    return {
+      kind: 'same', weight: w,
+      title: 'Same weight — try one more rep',
+      detail: ex.kind === 'band' || w === 0 ? `Same again and aim to beat ${sets.map(s => s.r).join(' and ')}.` : `Stay at ${fmtKg(w)} kg and aim to beat ${sets.map(s => s.r).join(' and ')}.`
+    };
+  }
+
+  /* ---------- Block / review ---------- */
+  function blockWeek(state, today) {
+    today = today || isoDay();
+    return Math.max(1, Math.floor(daysBetween(state.blockStart, today) / 7) + 1);
+  }
+
+  function reviewDue(state, today) {
+    today = today || isoDay();
+    if (blockWeek(state, today) <= BLOCK_WEEKS) return false;
+    if (state.reviewSnoozeUntil && today < state.reviewSnoozeUntil) return false;
+    return true;
+  }
+
+  function advanceBlock(state, today) {
+    today = today || isoDay();
+    if (state.block < 3) state.block += 1;
+    state.blockStart = today;
+    state.reviewSnoozeUntil = null;
+  }
+
+  function snoozeReview(state, days, today) {
+    today = today || isoDay();
+    const d = new Date(today + 'T12:00:00');
+    d.setDate(d.getDate() + (days || 7));
+    state.reviewSnoozeUntil = isoDay(d);
+  }
+
+  function gymVisits(state) { return state.sessions.filter(s => s.type === 'gym'); }
+
+  function upcoming(state, count) {
+    const out = [];
+    for (let i = 0; i < count; i++) out.push((state.next + i) % WORKOUTS.length);
+    return out;
+  }
+
+  const api = {
+    STORE_KEY, SCHEMA, EX, SWAPS, WORKOUTS, FINISHER, BLOCKS, NORMAL_RANGE, ISO_RANGE, SETS, BLOCK_WEEKS, REST,
+    isoDay, daysBetween, uid, parseNum, validWeight, validReps, fmtKg,
+    freshState, sanitizeState, plannedSlots, rangeFor, restFor, findSlot,
+    startSession, finishSession, addHome, deleteSession,
+    history, lastResult, suggest, nextWeight,
+    blockWeek, reviewDue, advanceBlock, snoozeReview, gymVisits, upcoming
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.PK = api;
+})(typeof self !== 'undefined' ? self : this);
