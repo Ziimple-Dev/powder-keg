@@ -1,7 +1,7 @@
 /* Powder Keg service worker.
    Bump VERSION on every deploy. Each version caches the whole app at once,
    so the page and its scripts always come from the same release. */
-const VERSION = 'pk-v2';
+const VERSION = 'pk-v3';
 const ASSETS = ['./', './index.html', './logic.js', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './icon.svg', './art/hero.svg', './art/dab.svg'];
 
 self.addEventListener('install', e => {

@@ -12,6 +12,9 @@ Winnie's home strength programme, built as an installable phone app (PWA). It's 
 - **HIIT on the TV:** log these sessions from the home screen. Your next strength workout stays the same.
 - **Log a workout I did without the app:** on the home screen and the History tab. Pick the workout, the day (up to 3 days ago) and how long. If it was the next one, the order moves on.
 - **Tabs:** Today, Progress (lifts), History (calendar and every session) and Plan (tap a coming-up workout to make it next).
+- **kg / lb:** Plan → Units sets kg or lb for dumbbells, kettlebells, bands and added weight. Bands start in lb, because the bands at home are rated in lb. The kg / lb switch on an exercise changes just that one. Sets keep the unit they were logged in.
+- **Bands log their rating** (e.g. 15 lb), or 0 if a band hasn't got one. Suggestions then name the band: "Stay with the 15 lb band" or "a band stronger than 15 lb".
+- **New bests** and the workout's length on the finish screen. **Setup notes** per exercise, and **workout notes** on the finish screen or in History.
 - **3 blocks of 4 weeks.** In blocks 2 and 3 the first lift of each workout goes heavier (6–8 reps).
 - **Next-step suggestions after each exercise:**
   - Dumbbells: the next dumbbell up.
@@ -33,6 +36,7 @@ Everything is saved on the phone (localStorage key `pk1`). Back up from the Plan
 ## Tests
 ```
 node --test tests/logic.test.js
+node tests/ui.mjs        # whole app in headless Firefox; SHOTS=/some/dir saves screenshots
 ```
 
 The look is calm: warm charcoal, periwinkle-blue paint splats and drips, and small neon-pink accents. The only third-party artwork is the Jinx sticker used for the icons.

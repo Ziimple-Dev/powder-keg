@@ -16,7 +16,7 @@
   }
   const ONE_DB = 'Enter the weight of one dumbbell.';
   const ONE_KB = 'Enter the weight of one kettlebell.';
-  const BAND = 'Just track reps. Make it harder with a stronger band or by standing further away.';
+  const BAND = 'Enter the band’s rating (it’s often printed on it), or 0 if it hasn’t got one. Make it harder with a stronger band or by standing further away.';
   const EX = {
     /* --- Quads --- */
     goblet_squat: E('Goblet squat', 'db', 'nfX7IFK9UNI', 'NASM', [
@@ -364,12 +364,45 @@
     if (!/^\d*\.?\d+$|^\d+\.$/.test(v)) return NaN;
     return parseFloat(v);
   }
-  function validWeight(w) { return typeof w === 'number' && isFinite(w) && w >= 0 && w <= 500; }
+  function validWeight(w) { return typeof w === 'number' && isFinite(w) && w >= 0 && w <= 1000; }
   function validReps(r) { return Number.isInteger(r) && r >= 1 && r <= 100; }
 
   function fmtKg(w) {
     if (!validWeight(w)) return '–';
     return (Math.round(w * 100) / 100).toString();
+  }
+
+  /* ---------- Units ----------
+     A set is saved in the unit it was lifted in: {w, r, u: 'lb'}, or no u for kg. So a
+     dumbbell labelled 25 lb stays exactly 25. Each exercise is shown in one unit: its own
+     choice, else the choice for its kind of kit, else the default below, else kg.
+     History is converted into that unit for display and suggestions. */
+  const LB = 0.45359237;
+  const UNIT_KINDS = [['db', 'Dumbbells'], ['kb', 'Kettlebells'], ['band', 'Bands'], ['body', 'Added weight on bodyweight moves']];
+  const DEFAULT_UNITS = { band: 'lb' };
+  function unitKind(exId) {
+    const k = EX[exId] ? EX[exId].kind : 'db';
+    return k === 'assist' ? 'machine' : k;
+  }
+  /* Unit for an exercise's kind of kit, ignoring any choice made for that one exercise. */
+  function unitOfKind(state, k) {
+    return (state.units && state.units.kinds[k]) || DEFAULT_UNITS[k] || 'kg';
+  }
+  function kindUnit(state, exId) { return unitOfKind(state, unitKind(exId)); }
+  function unitFor(state, exId) {
+    return (state.units && state.units.ex[exId]) || kindUnit(state, exId);
+  }
+  function convertW(w, from, to) {
+    if (!w || from === to) return w;
+    return Math.round((to === 'lb' ? w / LB : w * LB) * 10) / 10;
+  }
+  function setUnit(st) { return st && st.u === 'lb' ? 'lb' : 'kg'; }
+  function wIn(st, unit) { return convertW(st.w, setUnit(st), unit); }
+  function setKg(st) { return setUnit(st) === 'lb' ? st.w * LB : st.w; }
+  function cleanSet(st) {
+    const out = { w: st.w, r: st.r, t: Number(st.t) || 0 };
+    if (st.u === 'lb') out.u = 'lb';
+    return out;
   }
 
   /* ---------- State ---------- */
@@ -385,6 +418,8 @@
       overrides: {},           // slot key -> exercise id (permanent swaps)
       sessions: [],            // finished gym + home sessions, oldest first
       active: null,            // gym session in progress
+      units: { kinds: {}, ex: {} },   // kg/lb choices: per kind of kit, and per exercise
+      setup: {},               // exercise id -> setup note ("seat 4, pin 6")
       lastExport: null
     };
   }
@@ -411,6 +446,17 @@
       // An in-progress workout must match the current programme's layout.
       if (a && a.entries.length === WORKOUTS[a.workout].slots.length && a.entries.every((e, i) => e.slot === WORKOUTS[a.workout].slots[i].key)) s.active = a;
     }
+    if (raw.units && typeof raw.units === 'object') {
+      const ok = v => v === 'kg' || v === 'lb';
+      for (const [k] of UNIT_KINDS) if (raw.units.kinds && ok(raw.units.kinds[k])) s.units.kinds[k] = raw.units.kinds[k];
+      if (raw.units.ex) for (const id of Object.keys(raw.units.ex)) if (EX[id] && ok(raw.units.ex[id])) s.units.ex[id] = raw.units.ex[id];
+    }
+    if (raw.setup && typeof raw.setup === 'object') {
+      for (const id of Object.keys(raw.setup)) {
+        const t = typeof raw.setup[id] === 'string' ? raw.setup[id].trim().slice(0, 80) : '';
+        if (EX[id] && t) s.setup[id] = t;
+      }
+    }
     if (typeof raw.lastExport === 'string') s.lastExport = raw.lastExport;
     return s;
   }
@@ -432,7 +478,7 @@
       if (!e || typeof e !== 'object' || typeof e.slot !== 'string' || !EX[e.ex]) return null;
       return {
         slot: e.slot, ex: e.ex,
-        sets: Array.isArray(e.sets) ? e.sets.filter(st => st && validWeight(st.w) && validReps(st.r)).map(st => ({ w: st.w, r: st.r, t: Number(st.t) || 0 })) : [],
+        sets: Array.isArray(e.sets) ? e.sets.filter(st => st && validWeight(st.w) && validReps(st.r)).map(cleanSet) : [],
         effort: ['easy', 'good', 'hard'].includes(e.effort) ? e.effort : null,
         skipped: !!e.skipped
       };
@@ -446,6 +492,7 @@
       entries,
       finisher: cleanFinisher(x.finisher)
     };
+    if (typeof x.note === 'string' && x.note.trim()) out.note = x.note.slice(0, 500);
     if (x.offApp && !isActive) {
       out.offApp = true;
       out.minutes = Number.isInteger(x.minutes) && x.minutes > 0 && x.minutes < 600 ? x.minutes : null;
@@ -466,12 +513,13 @@
 
   function cleanFinisher(f) {
     if (!f || typeof f !== 'object') return null;
-    const weights = {};
+    const weights = {}, units = {};
     for (const id of FINISHER.ex) {
       if (f.weights && validWeight(f.weights[id])) weights[id] = f.weights[id];
+      if (f.units && f.units[id] === 'lb' && weights[id] != null) units[id] = 'lb';
     }
     const rounds = Number.isInteger(f.rounds) && f.rounds >= 0 && f.rounds <= 10 ? f.rounds : 0;
-    return { rounds, weights, on: !!f.on };
+    return { rounds, weights, units, on: !!f.on };
   }
 
   function bySessionOrder(a, b) {
@@ -605,11 +653,12 @@
   /* All logged results for one exercise, newest first: [{date, block, sets, effort, sessionId}] */
   function history(state, exId) {
     const out = [];
+    const unit = unitFor(state, exId);
     for (let i = state.sessions.length - 1; i >= 0; i--) {
       const s = state.sessions[i];
       if (s.type !== 'gym') continue;
       for (const e of s.entries) {
-        if (e.ex === exId && e.sets.length) out.push({ date: s.date, block: s.block, sets: e.sets, effort: e.effort, sessionId: s.id });
+        if (e.ex === exId && e.sets.length) out.push({ date: s.date, block: s.block, sets: e.sets.map(st => ({ w: wIn(st, unit), r: st.r, t: st.t, u: unit })), effort: e.effort, sessionId: s.id, unit });
       }
     }
     return out;
@@ -617,7 +666,12 @@
 
   function lastResult(state, exId) { return history(state, exId)[0] || null; }
 
-  function nextWeight(kind, w) {
+  function nextWeight(kind, w, unit) {
+    if (unit === 'lb') {
+      if (kind === 'assist') return Math.max(0, round2(w - 5));
+      if (kind === 'db') return round2(w + (w < 20 ? 2.5 : 5));
+      return round2(w + 5);
+    }
     if (kind === 'db') return round2(w + (w < 10 ? 1 : 2));
     if (kind === 'kb') return round2(w + 4);
     if (kind === 'body') return round2(w + 2.5);
@@ -640,6 +694,7 @@
           : `Pick a weight you can lift ${lo} times with control and about two or three good reps left.`
       };
     }
+    const U = last.unit || 'kg';
     const sets = last.sets.slice(0, setsTarget);
     const w = sets[0].w;
     const sameWeight = sets.every(s => s.w === w);
@@ -651,7 +706,7 @@
         title: 'Repeat or go a little lighter',
         detail: ex.kind === 'band' ? `Last time dropped below ${lo} reps. Use a lighter band or stand a little closer.`
           : ex.kind === 'body' && w === 0 ? `Last time dropped below ${lo} reps. Use the easier version (Swap), or keep at it and build up.`
-          : `Last time dropped below ${lo} reps. Stay at ${fmtKg(w)} kg, or go down a step if your form had to change.`
+          : `Last time dropped below ${lo} reps. Stay at ${fmtKg(w)} ${U}, or go down a step if your form had to change.`
       };
     }
     if (allTop) {
@@ -659,17 +714,17 @@
         return {
           kind: 'hold', weight: w,
           title: 'Stay at this weight',
-          detail: `You hit ${hi} reps, but it felt hard. Repeat ${fmtKg(w)} kg until it feels a little easier.`
+          detail: `You hit ${hi} reps, but it felt hard. Repeat ${fmtKg(w)} ${U} until it feels a little easier.`
         };
       }
       if (ex.kind === 'band') {
         return {
           kind: 'up', weight: null, needsCheck: !last.effort,
           title: 'Ready to make it harder',
-          detail: `All sets reached ${hi}. Use a stronger band, or stand further away so it’s tighter from the start.`
+          detail: `All sets reached ${hi}. ${w ? `Use a band stronger than ${fmtKg(w)} ${U}` : 'Use a stronger band'}, or stand further away so it’s tighter from the start.`
         };
       }
-      const nw = nextWeight(ex.kind, w);
+      const nw = nextWeight(ex.kind, w, U);
       if (ex.kind === 'body' && w === 0) {
         return {
           kind: 'up', weight: null, needsCheck: !last.effort,
@@ -677,9 +732,9 @@
           detail: `All sets reached ${hi}. Add a little weight, or use the harder version.`
         };
       }
-      const how = ex.kind === 'db' ? `the next dumbbell up (about ${fmtKg(nw)} kg)`
+      const how = ex.kind === 'db' ? `the next dumbbell up (about ${fmtKg(nw)} ${U})`
         : ex.kind === 'kb' ? 'your next kettlebell up'
-        : `${fmtKg(nw)} kg`;
+        : `${fmtKg(nw)} ${U}`;
       return {
         kind: 'up', weight: ex.kind === 'kb' ? null : nw, needsCheck: !last.effort,
         title: 'Ready to try the next weight',
@@ -691,8 +746,54 @@
     return {
       kind: 'same', weight: w,
       title: 'Same weight — try one more rep',
-      detail: ex.kind === 'band' || w === 0 ? `Same again and aim to beat ${sets.map(s => s.r).join(' and ')}.` : `Stay at ${fmtKg(w)} kg and aim to beat ${sets.map(s => s.r).join(' and ')}.`
+      detail: ex.kind === 'band' && w ? `Stay with the ${fmtKg(w)} ${U} band and aim to beat ${sets.map(s => s.r).join(' and ')}.`
+        : ex.kind === 'band' || w === 0 ? `Same again and aim to beat ${sets.map(s => s.r).join(' and ')}.` : `Stay at ${fmtKg(w)} ${U} and aim to beat ${sets.map(s => s.r).join(' and ')}.`
     };
+  }
+
+  /* New personal bests in a finished workout, compared with every earlier workout.
+     Weights are compared in kg so kg and lb sets mix safely. Returns [{ex, kind, text}]. */
+  function bestsIn(state, session) {
+    const out = [];
+    const earlier = state.sessions.filter(x => x.type === 'gym' && x.id !== session.id && bySessionOrder(x, session) < 0);
+    for (const e of session.entries) {
+      if (!e.sets.length) continue;
+      const prev = [];
+      for (const x of earlier) for (const pe of x.entries) if (pe.ex === e.ex) prev.push(...pe.sets);
+      if (!prev.length) continue;                  // first time: nothing to beat yet
+      const ex = EX[e.ex], unit = unitFor(state, e.ex);
+      const show = st => `${fmtKg(wIn(st, unit))} ${unit}`;
+      if (ex.kind === 'assist') {                   // less assistance = stronger
+        const low = Math.min(...e.sets.map(setKg)), prevLow = Math.min(...prev.map(setKg));
+        if (low < prevLow - 0.05) out.push({ ex: e.ex, kind: 'weight', text: `Least assistance yet: ${show(e.sets.find(st => setKg(st) === low))}` });
+        continue;
+      }
+      const loaded = e.sets.filter(st => st.w > 0);
+      if (loaded.length) {
+        const top = Math.max(...loaded.map(setKg));
+        const topSet = loaded.filter(st => setKg(st) >= top - 0.05).sort((x, y) => y.r - x.r)[0];
+        const prevTop = Math.max(0, ...prev.map(setKg));
+        if (top > prevTop + 0.05) {
+          out.push({ ex: e.ex, kind: 'weight', text: `${ex.kind === 'band' ? 'Strongest band yet' : 'Heaviest yet'}: ${show(topSet)} × ${topSet.r}` });
+          continue;
+        }
+        const prevReps = Math.max(0, ...prev.filter(st => setKg(st) >= top - 0.05).map(st => st.r));
+        if (prevReps && topSet.r > prevReps) out.push({ ex: e.ex, kind: 'reps', text: `Most reps at ${show(topSet)}: ${topSet.r} (best before: ${prevReps})` });
+        continue;
+      }
+      const best = Math.max(...e.sets.map(st => st.r));
+      const prevBest = Math.max(0, ...prev.filter(st => st.w === 0).map(st => st.r));
+      if (prevBest && best > prevBest) out.push({ ex: e.ex, kind: 'reps', text: `Most reps yet: ${best} (best before: ${prevBest})` });
+    }
+    return out;
+  }
+
+  /* How long a session took, in minutes, or null if unknown. */
+  function sessionMinutes(s) {
+    if (s.type === 'home' || s.offApp) return s.minutes || null;
+    if (!s.startedAt || !s.finishedAt || s.finishedAt <= s.startedAt) return null;
+    const m = Math.round((s.finishedAt - s.startedAt) / 60000);
+    return m >= 1 && m < 360 ? m : null;
   }
 
   /* ---------- Block / review ---------- */
@@ -733,9 +834,10 @@
   const api = {
     STORE_KEY, SCHEMA, EX, SWAPS, WORKOUTS, FINISHER, BLOCKS, NORMAL_RANGE, ISO_RANGE, SETS, BLOCK_WEEKS, REST,
     isoDay, daysBetween, uid, parseNum, validWeight, validReps, fmtKg,
+    LB, UNIT_KINDS, unitKind, unitOfKind, kindUnit, unitFor, convertW, setUnit, wIn, setKg,
     freshState, sanitizeState, plannedSlots, rangeFor, restFor, findSlot, groupsFor, groupOf, restAfter,
     startSession, finishSession, addHome, logPast, deleteSession,
-    history, lastResult, suggest, nextWeight,
+    history, lastResult, suggest, nextWeight, bestsIn, sessionMinutes,
     blockWeek, reviewDue, advanceBlock, snoozeReview, gymVisits, upcoming
   };
 
