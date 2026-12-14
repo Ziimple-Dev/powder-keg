@@ -7,8 +7,11 @@ Winnie's home strength programme, built as an installable phone app (PWA). It's 
   - **Squat day:** goblet squat, dumbbell floor press, one-arm row, slider hamstring curl, lateral raise, overhead triceps (optional).
   - **Deadlift day:** dumbbell RDL, shoulder press, kneeling band pulldown, Bulgarian split squat, push-up, curl (optional).
   - **Hip thrust day:** sofa hip thrust, bent-over row, deficit push-up, double kettlebell front squat, band face pull, hammer curl (optional).
+- **Supersets:** after the first lift, the next four exercises go in two pairs. Alternate a set of each, with 30 s rest in between and 90 s after the pair. "Rather do them one at a time?" switches a pair back to straight sets.
 - **Boom finisher** (optional): kettlebell swings, dumbbell thrusters and push-ups, 3 rounds.
 - **HIIT on the TV:** log these sessions from the home screen. Your next strength workout stays the same.
+- **Log a workout I did without the app:** on the home screen and the History tab. Pick the workout, the day (up to 3 days ago) and how long. If it was the next one, the order moves on.
+- **Tabs:** Today, Progress (lifts), History (calendar and every session) and Plan (tap a coming-up workout to make it next).
 - **3 blocks of 4 weeks.** In blocks 2 and 3 the first lift of each workout goes heavier (6–8 reps).
 - **Next-step suggestions after each exercise:**
   - Dumbbells: the next dumbbell up.
